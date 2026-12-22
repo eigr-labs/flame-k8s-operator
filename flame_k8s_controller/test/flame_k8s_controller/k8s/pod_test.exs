@@ -18,6 +18,35 @@ defmodule FlameK8sController.K8s.PodTest do
       assert get_in(manifest, ["spec", "terminationGracePeriodSeconds"]) == 60
     end
 
+    test "preserves application containers from the pool pod template" do
+      pool =
+        pool_config()
+        |> put_in(["spec", "podTemplate", "spec", "containers"], [
+          %{
+            "name" => "runner",
+            "env" => [%{"name" => "POOL_ENV", "value" => "pool"}]
+          },
+          %{
+            "name" => "application",
+            "image" => "ghcr.io/example/application:latest",
+            "env" => [%{"name" => "APPLICATION_ENV", "value" => "true"}]
+          }
+        ])
+
+      manifest = Pod.manifest(base_args(%{}), pool)
+      containers = get_in(manifest, ["spec", "containers"])
+
+      assert length(containers) == 2
+      assert Enum.at(containers, 0)["name"] == "runner"
+      assert Enum.at(containers, 0)["image"] == "ghcr.io/example/runner:latest"
+
+      assert Enum.at(containers, 1) == %{
+               "name" => "application",
+               "image" => "ghcr.io/example/application:latest",
+               "env" => [%{"name" => "APPLICATION_ENV", "value" => "true"}]
+             }
+    end
+
     test "includes completion-related base metadata" do
       args = base_args(%{"terminationGracePeriodSeconds" => 10})
       manifest = Pod.manifest(args, pool_config())
