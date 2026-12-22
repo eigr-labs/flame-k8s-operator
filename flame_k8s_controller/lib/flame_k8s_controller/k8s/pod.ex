@@ -33,15 +33,13 @@ defmodule FlameK8sController.K8s.Pod do
     image = get_image(runner_spec)
     termination_grace_period_seconds = get_termination_grace_period_seconds(runner_spec)
 
-    # Merge container specs from pool and runner
-    container = merge_container_spec(pool_template, runner_spec, image, parent_ref)
-
     # Build pod spec
     resolved_pool_spec = resolve_pool_scheduling(pool_template, pool_config)
+    containers = merge_container_specs(pool_template, runner_spec, image, parent_ref)
 
     pod_spec =
       resolved_pool_spec
-      |> Map.put("containers", [container])
+      |> Map.put("containers", containers)
       |> Map.put("restartPolicy", "Never")
       |> Map.put("terminationGracePeriodSeconds", termination_grace_period_seconds)
 
@@ -339,6 +337,29 @@ defmodule FlameK8sController.K8s.Pod do
     |> Map.put("env", merged_env)
     |> Map.put("resources", resources)
     |> Map.put("imagePullPolicy", "IfNotPresent")
+  end
+
+  defp merge_container_specs(pool_template, runner_spec, image, parent_ref) do
+    pool_containers =
+      get_in(pool_template, ["spec", "containers"]) ||
+        get_in(pool_template, [:spec, :containers]) ||
+        []
+
+    case pool_containers do
+      [] ->
+        [merge_container_spec(pool_template, runner_spec, image, parent_ref)]
+
+      [first | rest] ->
+        merged_first =
+          merge_container_spec(
+            put_in(pool_template, ["spec", "containers"], [first]),
+            runner_spec,
+            image,
+            parent_ref
+          )
+
+        [merged_first | rest]
+    end
   end
 
   defp build_flame_env(parent_ref, runner_spec) do
